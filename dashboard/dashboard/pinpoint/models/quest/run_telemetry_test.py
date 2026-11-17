@@ -116,6 +116,8 @@ _CROSSBENCH_NAME = {
     'devtools_frontend.crossbench': 'devtools_frontend',
     # Web Power
     'web_power.crossbench': 'web-power',
+    # Browser Startup
+    'browser_startup.crossbench': 'browser-startup',
 }
 
 # These hardcoded args are only used while running benchmarks before commit
