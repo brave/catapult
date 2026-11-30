@@ -39,7 +39,11 @@ found in the LICENSE file.
         <a href="https://bugs.chromium.org/p/chromium/issues/detail?id=1021137"
           >crbug.com/1021137</a>.</p>
       </template>
-      <iframe src="[[iframeSrc]]"></iframe>
+      <iframe
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox
+                 allow-downloads"
+        referrerpolicy="no-referrer"
+        src="[[iframeSrc]]"></iframe>
     </template>
   </template>
 

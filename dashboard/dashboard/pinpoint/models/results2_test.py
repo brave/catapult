@@ -8,6 +8,7 @@ from __future__ import absolute_import
 
 import collections
 import datetime
+import io
 import itertools
 import logging
 from unittest import mock
@@ -290,6 +291,61 @@ class GenerateResults2Test(testing_common.TestCase):
     self.assertEqual(1, len(results))
     # TODO(dberris): check more precisely the contents of the histograms.
     self.assertEqual([mock.ANY, mock.ANY], histograms)
+
+  @mock.patch.object(
+      results2,
+      '_ReadVulcanizedHistogramsViewer',
+      mock.MagicMock(return_value=b'<script>const viewer = 1;</script>\n'))
+  @mock.patch.object(results2, '_SaveJobToGeneralBigQuery', mock.MagicMock())
+  @mock.patch.object(results2, '_JsonFromExecution')
+  def testGenerateResults2_EscapesCommentDelimitersInChangeArgs(
+      self, mock_json):
+    extra_arg = '--story-filter=x--></div><script>console.log(1)</script><!--'
+    exp_change = change.Change(
+        [commit.Commit('chromium', '5dd5a5a')],
+        label='exp',
+        args=[extra_arg],
+        variant=1)
+    job = _JobStub(
+        None, '123', job_state.PERFORMANCE,
+        _JobStateFake({
+            exp_change: [{
+                'executions': [
+                    read_value._ReadGraphJsonValueExecution(
+                        'fake_filename', 'fake_chart', 'fake_trace',
+                        'https://isolate_server', 'deadc0decafef00d')
+                ]
+            }]
+        }))
+    mock_json.return_value = {
+        'fake_chart': {
+            'traces': {
+                'fake_trace': ['12.5', '0.5']
+            }
+        }
+    }
+
+    written = bytearray()
+
+    class _RecordingGcsBuffer(io.BytesIO):
+
+      def close(self):  # pylint: disable=invalid-name
+        written.extend(self.getvalue())
+        super().close()
+
+    with mock.patch.object(
+        results2.cloudstorage, 'open', return_value=_RecordingGcsBuffer()):
+      results2.GenerateResults2(job)
+
+    rendered_html = bytes(written).decode('utf-8')
+    self.assertNotIn('<script>console.log(1)</script>', rendered_html)
+    extracted = results2.render_histograms_viewer.ReadExistingResults(
+        rendered_html)
+    self.assertTrue(extracted)
+    extracted_set = histogram_set.HistogramSet()
+    extracted_set.ImportDicts(extracted)
+    labels = list(list(extracted_set)[0].diagnostics['labels'])
+    self.assertEqual([str(exp_change)], labels)
 
   @mock.patch.object(results2, '_GcsFileStream', mock.MagicMock())
   @mock.patch.object(results2.render_histograms_viewer,

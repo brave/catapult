@@ -61,7 +61,12 @@ tr.exportTo('tr.v.ui', function() {
       if (state === this.state) return;
 
       // TODO(#3837) When should this actually call pushState()?
-      window.history.replaceState(null, null, this.buildUrlFromState(state));
+      try {
+        window.history.replaceState(null, null, this.buildUrlFromState(state));
+      } catch (e) {
+        // Ignore SecurityError when history updates are disallowed by origin
+        // restrictions.
+      }
     }
 
     addPopStateListener(listener) {
