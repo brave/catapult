@@ -25,6 +25,8 @@ BUCKET = 'master.tryserver.chromium.perf'
 _PP_TO_PERF_BUILDER_MAP = {
     'Linux Builder Perf':
         'linux-builder-perf',
+    'iOS Device Builder Perf':
+        'ios-device-builder-perf',
     'Android Compile Perf':
         'android-builder-perf',
     'Android arm64 Compile Perf':
