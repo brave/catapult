@@ -1,7 +1,7 @@
 Name: jQuery
 URL: https://jquery.com/
 Version: 2.1.4
-Update Mechanism: Manual
+Update Mechanism: Static (https://crbug.com/590340386)
 License: MIT
 License File: LICENSE.txt
 Security Critical: no

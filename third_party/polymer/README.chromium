@@ -3,7 +3,7 @@ Short Name: polymer
 URL: https://github.com/polymer/polymer
 Version: 1.11.3
 Revision: 937021964c80c55ed3a2218d830b2520f8195d43
-Update Mechanism: Manual
+Update Mechanism: Static (https://crbug.com/590340247)
 License: BSD-3-Clause
 License File: LICENSE.polymer
 Security Critical: no

@@ -2,7 +2,7 @@ Name: webapp2
 URL: https://pypi.org/project/webapp2/
 Version: 2.5.1
 Date: 2012-02-07
-Update Mechanism: Manual
+Update Mechanism: Static (https://crbug.com/590340666)
 License: Apache-2.0, MIT, BSD-3-Clause
 License File: LICENSE
 Security Critical: no
