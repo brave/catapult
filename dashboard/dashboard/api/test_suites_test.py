@@ -58,6 +58,32 @@ class TestSuitesTest(testing_common.TestCase):
     self.assertEqual(1, len(response))
     self.assertEqual('external', response[0])
 
+  def testRetiredSuitesAreRemoved(self):
+    external_key = namespaced_stored_object.NamespaceKey(
+        update_test_suites.TEST_SUITES_2_CACHE_KEY, datastore_hooks.EXTERNAL)
+    stored_object.Set(external_key,
+                      ['octane', 'octane-minorms', 'octane-nominorms'])
+    internal_key = namespaced_stored_object.NamespaceKey(
+        update_test_suites.TEST_SUITES_2_CACHE_KEY, datastore_hooks.INTERNAL)
+    stored_object.Set(internal_key, [
+        'jetstream2', 'jetstream2-minormc', 'octane', 'octane-minorms',
+        'speedometer3', 'speedometer3-nominorms'
+    ])
+
+    self.SetCurrentUserOAuth(testing_common.INTERNAL_USER)
+    response = json.loads(self.Post('/api/test_suites').body)
+    self.assertEqual(['jetstream2', 'octane', 'speedometer3'], response)
+
+    self.SetCurrentUserOAuth(testing_common.EXTERNAL_USER)
+    response = json.loads(self.Post('/api/test_suites').body)
+    self.assertEqual(['octane'], response)
+
+  def testCacheNotSet(self):
+    namespaced_stored_object.Delete(update_test_suites.TEST_SUITES_2_CACHE_KEY)
+    self.SetCurrentUserOAuth(testing_common.EXTERNAL_USER)
+    response = json.loads(self.Post('/api/test_suites').body)
+    self.assertIsNone(response)
+
 
 if __name__ == '__main__':
   unittest.main()
