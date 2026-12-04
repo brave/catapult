@@ -636,3 +636,44 @@ class FromDictTest(unittest.TestCase):
         }, _TELEMETRY_COMMAND[:-1] + ['../../third_party/crossbench/cb.py'],
         'out/Release')
     self.assertEqual(quest, expected)
+
+  def testCrossbenchScrolling(self):
+    arguments = dict(_BASE_ARGUMENTS)
+    arguments['benchmark'] = 'scrolling.crossbench'
+    arguments['story'] = 'default'
+    quest = run_telemetry_test.RunTelemetryTest.FromDict(arguments)
+
+    extra_args = [
+        '--benchmark-display-name=scrolling.crossbench',
+        '--benchmarks=web-power-scroll',
+        '--browser=release',
+    ] + run_performance_test._DEFAULT_EXTRA_ARGS
+    expected = run_telemetry_test.RunTelemetryTest(
+        'server', run_test_test.DIMENSIONS, extra_args, {
+            'benchmark': 'scrolling.crossbench',
+            'hasfilter': '1',
+            'storyfilter': 'default',
+        }, _TELEMETRY_COMMAND[:-1] + ['../../third_party/crossbench/cb.py'],
+        'out/Release')
+    self.assertEqual(quest, expected)
+
+  def testCrossbenchScrollingPrefixedStory(self):
+    arguments = dict(_BASE_ARGUMENTS)
+    arguments['benchmark'] = 'scrolling.crossbench'
+    arguments['story'] = 'web-power-scroll-cnn'
+    quest = run_telemetry_test.RunTelemetryTest.FromDict(arguments)
+
+    extra_args = [
+        '--benchmark-display-name=scrolling.crossbench',
+        '--benchmarks=web-power-scroll',
+        '--stories=cnn',
+        '--browser=release',
+    ] + run_performance_test._DEFAULT_EXTRA_ARGS
+    expected = run_telemetry_test.RunTelemetryTest(
+        'server', run_test_test.DIMENSIONS, extra_args, {
+            'benchmark': 'scrolling.crossbench',
+            'hasfilter': '1',
+            'storyfilter': 'web-power-scroll-cnn',
+        }, _TELEMETRY_COMMAND[:-1] + ['../../third_party/crossbench/cb.py'],
+        'out/Release')
+    self.assertEqual(quest, expected)

@@ -118,6 +118,8 @@ _CROSSBENCH_NAME = {
     'web_power.crossbench': 'web-power',
     # Browser Startup
     'browser_startup.crossbench': 'browser-startup',
+    # Scrolling
+    'scrolling.crossbench': 'web-power-scroll',
 }
 
 # These hardcoded args are only used while running benchmarks before commit
