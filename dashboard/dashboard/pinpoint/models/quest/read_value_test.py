@@ -860,9 +860,27 @@ class ReadValueTest(_ReadValueExecutionTest):
     hist = hist_set.histograms.add()
     hist.name = 'hist'
     hist.unit.unit = histogram_proto.Pb2().COUNT
-    hist.all_bins[0].bin_count = 1
-    map1 = hist.all_bins[0].diagnostic_maps.add().diagnostic_map
-    map1['test'].generic_set.values.append('metric')
+
+    # all_bins and diagnostic_map are proto maps. Depending on the protoc and
+    # protobuf runtime used to generate histogram_pb2, they are exposed either
+    # as real maps (MessageMap, no add()) or as repeated key/value entry
+    # messages (no map indexing). Support both.
+    if hasattr(hist.all_bins, 'add'):
+      bin_entry = hist.all_bins.add()
+      bin_entry.key = 0
+      bin_value = bin_entry.value
+    else:
+      bin_value = hist.all_bins[0]
+    bin_value.bin_count = 1
+
+    diag_map = bin_value.diagnostic_maps.add()
+    if hasattr(diag_map.diagnostic_map, 'add'):
+      diag_entry = diag_map.diagnostic_map.add()
+      diag_entry.key = 'test'
+      diagnostic = diag_entry.value
+    else:
+      diagnostic = diag_map.diagnostic_map['test']
+    diagnostic.generic_set.values.append('metric')
 
     self.SetOutputFileContentsProto(hist_set.SerializeToString())
     quest = read_value.ReadValue(
@@ -874,6 +892,7 @@ class ReadValueTest(_ReadValueExecutionTest):
     execution.Poll()
     self.assertReadValueSuccess(execution)
 
+  @unittest.skip("b/483792316: broken on Protobuf 4")
   def testReadHistogramsProtoValueEmptyHistogramSet(self):
     hist_set = histogram_proto.Pb2().HistogramSet()
     self.SetOutputFileContentsProto(hist_set.SerializeToString())

@@ -62,7 +62,6 @@ class _BackendSettings:
   supports_tab_control: bool
   supports_spki_list: bool
   embedder_apk_name: Optional[str] = None
-  additional_apk_name: Optional[str] = None
   sdk_dependent_activities: List[_SdkDependentActivity] = dataclasses.field(
       default_factory=list)
   sdk_dependent_actions: List[_SdkDependentAction] = dataclasses.field(
@@ -122,10 +121,6 @@ class AndroidBrowserBackendSettings(_BackendSettings):
   @property
   def requires_embedder(self):
     return self.embedder_apk_name is not None
-
-  @property
-  def has_additional_apk(self):
-    return self.additional_apk_name is not None
 
   def GetDevtoolsRemotePort(self, device, package=None):
     del device, package
@@ -188,7 +183,6 @@ class GenericChromeBackendSettings(AndroidBrowserBackendSettings):
     kwargs.setdefault('embedder_apk_name', None)
     kwargs.setdefault('supports_tab_control', True)
     kwargs.setdefault('supports_spki_list', True)
-    kwargs.setdefault('additional_apk_name', None)
     super().__init__(*args, **kwargs)
 
 
@@ -200,19 +194,6 @@ class GenericChromeBundleBackendSettings(GenericChromeBackendSettings):
     # bin directory instead of being output to the apk directory at compile
     # time like a normal APK.
     return os.path.join('..', 'bin', self.apk_name)
-
-  def FindSupportApks(self, apk_path):
-    # Trichrome bundles also require their corresponding library apks to be
-    # installed, but the library apks are in the apks directory and the bundles
-    # are in the bin directory.
-    if apk_path is None or self.additional_apk_name is None:
-      return []
-    additional_apk_path = os.path.normpath(
-        os.path.join(os.path.dirname(apk_path), '..', 'apks',
-                     self.additional_apk_name))
-    assert os.path.exists(additional_apk_path), (
-        f'{additional_apk_path} is missing for {apk_path}')
-    return [additional_apk_path]
 
 
 class ChromeBackendSettings(GenericChromeBackendSettings):
@@ -233,7 +214,6 @@ class WebViewBasedBackendSettings(AndroidBrowserBackendSettings):
     # TODO(crbug.com/753948): Switch to True when spki-list support is
     # implemented on WebView.
     kwargs.setdefault('supports_spki_list', False)
-    kwargs.setdefault('additional_apk_name', None)
     super().__init__(*args, **kwargs)
 
   def GetDevtoolsRemotePort(self, device, package=None):
@@ -294,12 +274,6 @@ class WebViewBackendSettings(WebViewBasedBackendSettings):
           os.path.dirname(apk_path), self.embedder_apk_name)
       if os.path.exists(embedder_apk_path):
         all_apks.append(embedder_apk_path)
-      if self.additional_apk_name is not None:
-        additional_apk_path = os.path.join(
-            os.path.dirname(apk_path), self.additional_apk_name)
-        assert os.path.exists(additional_apk_path), (
-            f'{additional_apk_path} is missing for {apk_path}')
-        all_apks.append(additional_apk_path)
     return all_apks
 
   def IsWebView(self):
@@ -329,12 +303,6 @@ class WebViewBundleBackendSettings(WebViewBackendSettings):
           os.path.dirname(apk_path), '..', 'apks', self.embedder_apk_name)
       if os.path.exists(embedder_apk_path):
         all_apks.append(embedder_apk_path)
-      if self.additional_apk_name is not None:
-        additional_apk_path = os.path.join(
-            os.path.dirname(apk_path), '..', 'apks', self.additional_apk_name)
-        assert os.path.exists(additional_apk_path), (
-            f'{additional_apk_path} is missing for {apk_path}')
-        all_apks.append(additional_apk_path)
     return all_apks
 
 
@@ -355,8 +323,7 @@ ANDROID_CONTENT_SHELL = AndroidBrowserBackendSettings(
     apk_name='ContentShell.apk',
     embedder_apk_name=None,
     supports_tab_control=False,
-    supports_spki_list=True,
-    additional_apk_name=None)
+    supports_spki_list=True)
 
 ANDROID_WEBVIEW = WebViewBackendSettings(
     browser_type='android-webview')
@@ -375,16 +342,6 @@ ANDROID_WEBVIEW_STANDALONE_64_32_BUNDLE = WebViewBundleBackendSettings(
     browser_type='android-webview-standalone-64-32-bundle',
     apk_name='system_webview_64_32_bundle')
 
-ANDROID_WEBVIEW_TRICHROME = WebViewBackendSettings(
-    apk_name='TrichromeWebView.apk',
-    additional_apk_name='TrichromeLibrary.apk',
-    browser_type='android-webview-trichrome')
-
-ANDROID_WEBVIEW_TRICHROME_BUNDLE = WebViewBackendSettings(
-    apk_name='trichrome_webview_bundle',
-    additional_apk_name='TrichromeLibrary.apk',
-    browser_type='android-webview-trichrome-bundle')
-
 ANDROID_WEBVIEW_GOOGLE = WebViewGoogleBackendSettings(
     browser_type='android-webview-google')
 
@@ -395,16 +352,6 @@ ANDROID_WEBVIEW_STANDALONE_GOOGLE = WebViewBackendSettings(
 ANDROID_WEBVIEW_STANDALONE_GOOGLE_BUNDLE = WebViewBundleBackendSettings(
     browser_type='android-webview-standalone-google-bundle',
     apk_name='system_webview_google_bundle')
-
-ANDROID_WEBVIEW_TRICHROME_GOOGLE = WebViewBackendSettings(
-    apk_name='TrichromeWebViewGoogle.apk',
-    additional_apk_name='TrichromeLibraryGoogle.apk',
-    browser_type='android-webview-trichrome-google')
-
-ANDROID_WEBVIEW_TRICHROME_GOOGLE_BUNDLE = WebViewBundleBackendSettings(
-    apk_name='trichrome_webview_google_bundle',
-    additional_apk_name='TrichromeLibraryGoogle.apk',
-    browser_type='android-webview-trichrome-google-bundle')
 
 ANDROID_WEBVIEW_INSTRUMENTATION = WebViewBasedBackendSettings(
     browser_type='android-webview-instrumentation',
@@ -470,35 +417,6 @@ ANDROID_CHROME_BUNDLE = GenericChromeBundleBackendSettings(
     package='com.google.android.apps.chrome',
     apk_name='chrome_bundle')
 
-ANDROID_TRICHROME_CHROME_BUNDLE = GenericChromeBundleBackendSettings(
-    browser_type='android-trichrome-chrome-bundle',
-    package='org.chromium.chrome',
-    apk_name='trichrome_chrome_bundle',
-    additional_apk_name='TrichromeLibrary.apk')
-
-ANDROID_TRICHROME_CHROME_GOOGLE_BUNDLE = GenericChromeBundleBackendSettings(
-    browser_type='android-trichrome-chrome-google-bundle',
-    package='com.google.android.apps.chrome',
-    apk_name='trichrome_chrome_google_bundle',
-    additional_apk_name='TrichromeLibraryGoogle.apk')
-
-# Prefer the _64_32 target instead of the _64 target, since telemetry is already
-# set up for it (e.g. //tools/perf/chrome_telemetry_build/BUILD.gn). The only
-# difference for these trichrome_chrome_* targets between _64_32 and _64 is an
-# empty stub lib in the library apk.
-ANDROID_TRICHROME_CHROME_64_32_BUNDLE = GenericChromeBundleBackendSettings(
-    browser_type='android-trichrome-chrome-64-32-bundle',
-    package='org.chromium.chrome',
-    apk_name='trichrome_chrome_64_32_bundle',
-    additional_apk_name='TrichromeLibrary6432.apk')
-
-ANDROID_TRICHROME_CHROME_GOOGLE_64_32_BUNDLE = (
-    GenericChromeBundleBackendSettings(
-        browser_type='android-trichrome-chrome-google-64-32-bundle',
-        package='com.google.android.apps.chrome',
-        apk_name='trichrome_chrome_google_64_32_bundle',
-        additional_apk_name='TrichromeLibraryGoogle6432.apk'))
-
 ANDROID_CHROME_BETA = GenericChromeBackendSettings(
     browser_type='android-chrome-beta',
     package='com.chrome.beta')
@@ -525,10 +443,6 @@ ANDROID_BACKEND_SETTINGS = (
     ANDROID_WEBVIEW_STANDALONE_BUNDLE,
     ANDROID_WEBVIEW_STANDALONE_GOOGLE,
     ANDROID_WEBVIEW_STANDALONE_GOOGLE_BUNDLE,
-    ANDROID_WEBVIEW_TRICHROME,
-    ANDROID_WEBVIEW_TRICHROME_BUNDLE,
-    ANDROID_WEBVIEW_TRICHROME_GOOGLE,
-    ANDROID_WEBVIEW_TRICHROME_GOOGLE_BUNDLE,
     ANDROID_CHROMIUM,
     ANDROID_CHROMIUM_BUNDLE,
     ANDROID_CHROMIUM_BETA,
@@ -539,10 +453,6 @@ ANDROID_BACKEND_SETTINGS = (
     ANDROID_CHROMIUM_BUNDLE_DEV,
     ANDROID_CHROME,
     ANDROID_CHROME_BUNDLE,
-    ANDROID_TRICHROME_CHROME_BUNDLE,
-    ANDROID_TRICHROME_CHROME_GOOGLE_BUNDLE,
-    ANDROID_TRICHROME_CHROME_64_32_BUNDLE,
-    ANDROID_TRICHROME_CHROME_GOOGLE_64_32_BUNDLE,
     ANDROID_CHROME_BETA,
     ANDROID_CHROME_DEV,
     ANDROID_CHROME_CANARY,

@@ -46,6 +46,7 @@ TELEMETRY_SUPPORT_GROUP_NAME = 'telemetry_chrome_test_support'
 
 EXCLUDED_PATHS = {
     'BUILD.gn',
+    'DEPS',
     'TEMP.gn',
     'common/node_runner/',
     'docs/',
@@ -66,11 +67,14 @@ SEPARATE_TARGETS = {
 
 def GetUntrackedPaths():
   """Return directories/files in catapult/ that are not tracked by git."""
-  output = subprocess.check_output([
-    'git', 'ls-files', '--others', '--exclude-standard', '--directory',
-    '--full-name'], text=True)
-  paths = output.split('\n')
-  return [os.path.abspath(p) for p in paths if p]
+  try:
+    output = subprocess.check_output([
+      'git', 'ls-files', '--others', '--exclude-standard', '--directory',
+      '--full-name'], text=True, stderr=subprocess.DEVNULL)
+    paths = output.split('\n')
+    return [os.path.abspath(p) for p in paths if p]
+  except (subprocess.SubprocessError, OSError):
+    return []
 
 
 def WriteLists(data, data_deps, build_file, path_prefix):
@@ -152,7 +156,7 @@ def WriteBuildFileBody(build_file, root_path, path_prefix):
     more = ProcessDir(root_path, candidate, build_file, path_prefix)
     candidates.extend(more)
 
-  build_file.write("}")
+  build_file.write("}\n")
 
 def GenerateBuildFile(root_path, output_path, chromium):
   CHROMIUM_GROUP = 'group("telemetry_chrome_test_without_chrome")'
@@ -176,7 +180,6 @@ def GenerateBuildFile(root_path, output_path, chromium):
         continue
       if CHROMIUM_GROUP in line:
         WriteBuildFileBody(build_file, root_path, CATAPULT_PREFIX + '/')
-        build_file.write('\n')
       elif CATAPULT_GROUP_NAME in line:
         line = line.replace(CATAPULT_GROUP_NAME,
                             ':' + TELEMETRY_SUPPORT_GROUP_NAME)

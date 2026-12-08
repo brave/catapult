@@ -286,5 +286,23 @@ tr.b.unittest.testSuite(function() {
     await locus.popState('#t=f%3Am_p-(c-(Value-(o-1)))');
     assert.isTrue(hsl.viewState.tableRowStates.get('f:m_p').cells.get('Value').isOpen);
   });
+
+  test('locusPushStateSuppressesHistoryError', function() {
+    const locus = new tr.v.ui.HistogramSetLocation.Locus();
+    const originalReplaceState = window.history.replaceState;
+    let called = false;
+    try {
+      window.history.replaceState = function() {
+        called = true;
+        throw new Error('SecurityError');
+      };
+      assert.doesNotThrow(function() {
+        locus.pushState('q=bar');
+      });
+      assert.isTrue(called);
+    } finally {
+      window.history.replaceState = originalReplaceState;
+    }
+  });
 });
 </script>

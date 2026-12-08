@@ -15,4 +15,4 @@ steps:
     '--splits=${_SERVICE_VERSION}=1'
   ]
 substitutions:
-    _SERVICE_VERSION: 'cloud-build-935fc19'
+    _SERVICE_VERSION: 'cloud-build-79450e4'

@@ -109,5 +109,65 @@ tr.b.unittest.testSuite(function() {
         ['prefix1.key_a', 'prefix1.key_b', 'prefix1.key_c',
           'prefix2.key_C', 'prefix2.key_a', 'prefix2.key_b']);
   });
+
+  test('storageAccessRestrictedFallback', function() {
+    const restrictedTarget = {};
+    Object.defineProperty(restrictedTarget, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('Access denied');
+      },
+    });
+    const fallback = tr.b.GetWindowStorage_('localStorage', restrictedTarget);
+    assert.isDefined(fallback);
+    assert.isNull(fallback.getItem('missing'));
+    fallback.setItem('sample_key', JSON.stringify({value: 'sample_val'}));
+    assert.strictEqual(
+        fallback.getItem('sample_key'), JSON.stringify({value: 'sample_val'}));
+    assert.strictEqual(fallback.length, 1);
+    assert.strictEqual(fallback.key(0), 'sample_key');
+    fallback.clear();
+    assert.strictEqual(fallback.length, 0);
+    assert.isNull(fallback.getItem('sample_key'));
+
+    const prevIsHeadless = tr.isHeadless;
+    const prevStorage = tr.b.Settings.getAlternativeStorageInstance();
+    const prevLocalDescriptor = Object.getOwnPropertyDescriptor(
+        global, 'localStorage');
+    const prevSessionDescriptor = Object.getOwnPropertyDescriptor(
+        global, 'sessionStorage');
+    try {
+      tr.isHeadless = false;
+      for (const prop of ['localStorage', 'sessionStorage']) {
+        Object.defineProperty(global, prop, {
+          configurable: true,
+          get() {
+            throw new Error('Access denied');
+          },
+        });
+      }
+      tr.b.unittest.TestRunner.dispatchEvent(
+          new tr.b.Event('tr-unittest-will-run'));
+      assert.isDefined(tr.b.Settings.getAlternativeStorageInstance());
+      assert.isDefined(tr.b.SessionSettings.getAlternativeStorageInstance());
+      tr.b.Settings.set('sandbox_key', 'sandbox_val');
+      assert.strictEqual(tr.b.Settings.get('sandbox_key'), 'sandbox_val');
+    } finally {
+      tr.isHeadless = prevIsHeadless;
+      if (prevLocalDescriptor !== undefined) {
+        Object.defineProperty(global, 'localStorage', prevLocalDescriptor);
+      } else {
+        delete global.localStorage;
+      }
+      if (prevSessionDescriptor !== undefined) {
+        Object.defineProperty(global, 'sessionStorage', prevSessionDescriptor);
+      } else {
+        delete global.sessionStorage;
+      }
+      if (prevStorage !== undefined) {
+        tr.b.Settings.setAlternativeStorageInstance(prevStorage);
+      }
+    }
+  });
 });
 </script>

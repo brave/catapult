@@ -124,10 +124,46 @@ class DataStoreClient:
 
     return filtered_results
 
-  def GetFirstRowForRevision(self, revision_number:int):
-    query = self._client.query(kind='Row', order=['-revision'])
-    query.add_filter('revision', '<=', revision_number)
-    results = list(query.fetch(limit=1))
+  def _create_legacy_test_key(self, test_path: str):
+    """Converts a flat test_path into the legacy hierarchical Datastore Key."""
+    parts = test_path.split('/')
+    if len(parts) < 3:
+      return None
+
+    path_elements = ['Master', parts[0], 'Bot', parts[1]]
+    for i in range(2, len(parts)):
+      path_elements.extend(['Test', parts[i]])
+
+    return self._client.key(*path_elements)
+
+  def GetFirstRowForRevision(self,
+                             revision_number: int,
+                             test_path: str = None,
+                             target_key: str = None,
+                             post_revision: bool = False):
+    """Fetches closest row for a test at or before/after the revision."""
+    order = ['revision'] if post_revision else ['-revision']
+    query = self._client.query(kind='Row', order=order)
+
+    if test_path:
+      legacy_key = self._create_legacy_test_key(test_path)
+      if legacy_key:
+        query.add_filter('parent_test', '=', legacy_key)
+
+    op = '>=' if post_revision else '<='
+    query.add_filter('revision', op, revision_number)
+
+    limit = 10 if target_key else 1
+    results = list(query.fetch(limit=limit))
+    if not results:
+      return {}
+
+    if target_key:
+      for row in results:
+        if target_key in row and row[target_key]:
+          return row
+      return {}
+
     return results[0]
 
   def GetEntity(self, entity_type:EntityType, entity_id):

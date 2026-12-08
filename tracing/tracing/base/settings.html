@@ -23,16 +23,33 @@ tr.exportTo('tr.b', function() {
     return Settings;
   }
 
+  function TryGetWindowStorage_(storageName, opt_global) {
+    const target = opt_global !== undefined ?
+      opt_global : (tr.isHeadless ? undefined : global);
+    if (!target) {
+      return undefined;
+    }
+    try {
+      return target[storageName] || undefined;
+    } catch (e) {
+      // Accessing localStorage or sessionStorage throws SecurityError in
+      // sandboxed frames without allow-same-origin.
+      return undefined;
+    }
+  }
+
+  function GetWindowStorage_(storageName, opt_global) {
+    return TryGetWindowStorage_(storageName, opt_global) ||
+        new HeadlessStorage();
+  }
+
   if (tr.b.unittest && tr.b.unittest.TestRunner) {
     tr.b.unittest.TestRunner.addEventListener(
         'tr-unittest-will-run',
         function() {
-          if (tr.isHeadless) {
-            Settings.setAlternativeStorageInstance(new HeadlessStorage());
-          } else {
-            Settings.setAlternativeStorageInstance(global.sessionStorage);
-            global.sessionStorage.clear();
-          }
+          const storage = GetWindowStorage_('sessionStorage');
+          storage.clear();
+          Settings.setAlternativeStorageInstance(storage);
         });
   }
 
@@ -40,7 +57,8 @@ tr.exportTo('tr.b', function() {
     return SessionSettings;
   }
 
-  function AddStaticStorageFunctionsToClass_(inputClass, storage) {
+  function AddStaticStorageFunctionsToClass_(
+      inputClass, storage, defaultStorageName) {
     inputClass.storage_ = storage;
 
     /**
@@ -134,7 +152,9 @@ tr.exportTo('tr.b', function() {
     };
 
     inputClass.getAlternativeStorageInstance = function() {
-      if (!tr.isHeadless && inputClass.storage_ === localStorage) {
+      const defaultStorage = TryGetWindowStorage_(defaultStorageName);
+      if (defaultStorage !== undefined &&
+          inputClass.storage_ === defaultStorage) {
         return undefined;
       }
       return inputClass.storage_;
@@ -195,18 +215,23 @@ tr.exportTo('tr.b', function() {
       this.length++;
       this.itemsAsArray_ = undefined;
       return value;
+    },
+
+    clear() {
+      this.length = 0;
+      this.hasItem_ = {};
+      this.items_ = {};
+      this.itemsAsArray_ = undefined;
     }
   };
 
-  if (tr.isHeadless) {
-    AddStaticStorageFunctionsToClass_(Settings, new HeadlessStorage());
-    AddStaticStorageFunctionsToClass_(SessionSettings, new HeadlessStorage());
-  } else {
-    AddStaticStorageFunctionsToClass_(Settings, localStorage);
-    AddStaticStorageFunctionsToClass_(SessionSettings, sessionStorage);
-  }
+  AddStaticStorageFunctionsToClass_(
+      Settings, GetWindowStorage_('localStorage'), 'localStorage');
+  AddStaticStorageFunctionsToClass_(
+      SessionSettings, GetWindowStorage_('sessionStorage'), 'sessionStorage');
 
   return {
+    GetWindowStorage_,
     Settings,
     SessionSettings,
   };

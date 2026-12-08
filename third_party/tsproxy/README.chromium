@@ -1,8 +1,9 @@
 Name: tsproxy
 Short Name: tsproxy
-URL: https://github.com/WPO-Foundation/tsproxy
-Version: 7915adec656341bfab173484e1e0ca661eea1627 (commit hash)
-Update Mechanism: Manual
+URL: https://github.com/catchpoint/WebPageTest.tsproxy
+Version: N/A
+Revision: 7915adec656341bfab173484e1e0ca661eea1627
+Update Mechanism: Static (https://crbug.com/592438202)
 License: Apache-2.0
 License File: LICENSE
 Security Critical: no

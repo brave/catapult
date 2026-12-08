@@ -33,6 +33,7 @@ BUILDER_MAPPING = {
     'Chromecast Linux Builder Perf': 'chromecast-linux-builder-perf',
     'Chromeos Amd64 Generic Lacros Builder Perf': 'chromeos-amd64-generic-lacros-builder-perf',
     'Fuchsia Builder Perf': 'fuchsia-builder-perf-arm64',
+    'iOS Device Builder Perf': 'ios-device-builder-perf',
     'Linux Builder Perf': 'linux-builder-perf',
     'Linux Builder Perf PGO': 'linux-builder-perf-pgo',
     'Mac Builder Perf': 'mac-builder-perf',

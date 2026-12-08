@@ -290,6 +290,42 @@ tr.exportTo('tr.e.importer', function() {
   };
 
   /**
+   * Extracts an object ID from the 'args' payload of an instant event ('I'/'i')
+   * that represents an object lifecycle event (:created, :snapshot, :deleted).
+   *
+   * When Chromium migrated compositor object trace events from
+   * TRACE_EVENT_OBJECT_*_WITH_ID to TRACE_EVENT_INSTANT, the object ID was
+   * moved into event.args (as args.id, args.layerTreeId, or args.snapshot.id,
+   * optionally prefixed with 'TypeName/').
+   *
+   * @param {Object=} args The trace event's args dictionary.
+   * @return {string|undefined} The normalized object ID string, if present.
+   */
+  TraceEventImporter.extractObjectIdFromArgs_ = function(args) {
+    if (!args) return undefined;
+    let rawId = undefined;
+    if (args.id !== undefined) {
+      rawId = args.id;
+    } else if (args.layerTreeId !== undefined) {
+      rawId = args.layerTreeId;
+    } else if (args.snapshot && typeof args.snapshot === 'object' &&
+               args.snapshot.id !== undefined) {
+      rawId = args.snapshot.id;
+    }
+    if (typeof rawId === 'number') {
+      return String(rawId);
+    }
+    if (typeof rawId === 'string') {
+      const slashIdx = rawId.indexOf('/');
+      if (slashIdx !== -1) {
+        return rawId.substring(slashIdx + 1);
+      }
+      return rawId;
+    }
+    return undefined;
+  };
+
+  /**
    * Extracts a scoped ID from an event.
    *
    * In legacy trace files, the ID of an event is always stored in the 'id'
@@ -308,12 +344,11 @@ tr.exportTo('tr.e.importer', function() {
    */
   TraceEventImporter.scopedIdForEvent_ = function(event) {
     const scope = event.scope || tr.model.OBJECT_DEFAULT_SCOPE;
-    let pid = undefined;
     if (event.id !== undefined) {
       if (event.id2 !== undefined) {
         throw new Error('Event has both id and id2');
       }
-      pid = tr.model.LOCAL_ID_PHASES.has(event.ph) ? event.pid : undefined;
+      const pid = tr.model.LOCAL_ID_PHASES.has(event.ph) ? event.pid : undefined;
       return new tr.model.ScopedId(scope, event.id, pid);
     } else if (event.id2 !== undefined) {
       if (event.id2.global !== undefined) {
@@ -323,8 +358,30 @@ tr.exportTo('tr.e.importer', function() {
       }
       throw new Error(
           'Event that uses id2 must have either a global or local ID');
+    } else if (event.bind_id !== undefined) {
+      return new tr.model.ScopedId(scope, event.bind_id);
     }
     return undefined;
+  };
+
+  /**
+   * Extracts a scoped ID from an object event (including instant events that
+   * represent object snapshots or lifecycle events where the object ID is
+   * stored in event.args).
+   *
+   * @param {!Object} event A trace event.
+   * @return {!tr.model.ScopedId|undefined}
+   */
+  TraceEventImporter.scopedIdForObjectEvent_ = function(event) {
+    if (event.id === undefined && event.id2 === undefined &&
+        (event.ph === 'I' || event.ph === 'i' || event.ph === 'R')) {
+      const argsId = TraceEventImporter.extractObjectIdFromArgs_(event.args);
+      if (argsId !== undefined) {
+        const scope = event.scope || tr.model.OBJECT_DEFAULT_SCOPE;
+        return new tr.model.ScopedId(scope, argsId);
+      }
+    }
+    return TraceEventImporter.scopedIdForEvent_(event);
   };
 
   TraceEventImporter.prototype = {
@@ -440,8 +497,9 @@ tr.exportTo('tr.e.importer', function() {
         thread});
       if (thread.guid in this.contextProcessorPerThread) {
         const processor = this.contextProcessorPerThread[thread.guid];
-        const scopedId = TraceEventImporter.scopedIdForEvent_(event);
-        if (event.ph === 'D') {
+        const scopedId = TraceEventImporter.scopedIdForObjectEvent_(event);
+        if (event.ph === 'D' ||
+            (event.name && event.name.endsWith(':deleted'))) {
           processor.destroyContext(scopedId);
         }
         // The context processor maintains a cache of unique context objects and
@@ -1271,7 +1329,11 @@ tr.exportTo('tr.e.importer', function() {
         case 'R':
           modelStats.willProcessBasicTraceEvent(
               'instant', event.cat, event.name, event.ts, eventSizeInBytes);
-          this.processInstantEvent(event);
+          if (this.isObjectInstantEvent_(event)) {
+            this.processObjectEvent(event);
+          } else {
+            this.processInstantEvent(event);
+          }
           break;
 
         case 'P':
@@ -2350,16 +2412,26 @@ tr.exportTo('tr.e.importer', function() {
       }
     },
 
+    isObjectInstantEvent_(event) {
+      if (!event || !event.name) return false;
+      const isObjectEvent =
+          (event.args && event.args.snapshot !== undefined) ||
+          event.name.endsWith(':created') ||
+          event.name.endsWith(':deleted');
+      if (!isObjectEvent) return false;
+      return TraceEventImporter.scopedIdForObjectEvent_(event) !== undefined;
+    },
+
     /**
      * This function creates objects described via the N, D, and O phase
-     * events.
+     * events or instant events representing object snapshots/lifecycle.
      */
     createExplicitObjects_() {
       if (this.allObjectEvents_.length === 0) return;
 
       const processEvent = function(objectEventState) {
         const event = objectEventState.event;
-        const scopedId = TraceEventImporter.scopedIdForEvent_(event);
+        const scopedId = TraceEventImporter.scopedIdForObjectEvent_(event);
         const thread = objectEventState.thread;
         if (event.name === undefined) {
           this.model_.importWarning({
@@ -2378,11 +2450,30 @@ tr.exportTo('tr.e.importer', function() {
         }
         const process = thread.parent;
         const ts = this.toModelTimeFromUs_(event.ts);
+        let objectName = event.name;
+        let effectivePh = event.ph;
+        if (event.name) {
+          if (event.name.endsWith(':created')) {
+            objectName = event.name.slice(0, -':created'.length);
+            effectivePh = 'N';
+          } else if (event.name.endsWith(':deleted')) {
+            objectName = event.name.slice(0, -':deleted'.length);
+            effectivePh = 'D';
+          } else if (event.args && event.args.snapshot !== undefined) {
+            const match = event.name.match(/(?<!:):(\w+)$/);
+            if (match) {
+              objectName = event.name.substring(0, match.index);
+            }
+            effectivePh = 'O';
+          }
+        }
+        const isInstantObjectEvent = (event.ph !== effectivePh);
+
         let instance;
-        if (event.ph === 'N') {
+        if (effectivePh === 'N') {
           try {
             instance = process.objects.idWasCreated(
-                scopedId, event.cat, event.name, ts);
+                scopedId, event.cat, objectName, ts);
           } catch (e) {
             this.model_.importWarning({
               type: 'object_parse_error',
@@ -2391,7 +2482,7 @@ tr.exportTo('tr.e.importer', function() {
             });
             return;
           }
-        } else if (event.ph === 'O') {
+        } else if (effectivePh === 'O') {
           if (event.args.snapshot === undefined) {
             this.model_.importWarning({
               type: 'object_parse_error',
@@ -2403,12 +2494,25 @@ tr.exportTo('tr.e.importer', function() {
           let snapshot;
           try {
             const args = this.deepCopyIfNeeded_(event.args.snapshot);
+            if (isInstantObjectEvent &&
+                args && typeof args === 'object' && args.id !== undefined) {
+              delete args.id;
+            }
             let cat;
             if (args.cat) {
               cat = args.cat;
               delete args.cat;
             } else {
               cat = event.cat;
+              if (isInstantObjectEvent) {
+                const instanceMap = process.objects.getOrCreateInstanceMap_(
+                    scopedId);
+                if (instanceMap.lastInstance &&
+                    instanceMap.lastInstance.deletionTs === Number.MAX_VALUE &&
+                    instanceMap.lastInstance.name === objectName) {
+                  cat = instanceMap.lastInstance.category;
+                }
+              }
             }
 
             let baseTypename;
@@ -2419,7 +2523,7 @@ tr.exportTo('tr.e.importer', function() {
               baseTypename = undefined;
             }
             snapshot = process.objects.addSnapshot(
-                scopedId, cat, event.name, ts, args, baseTypename);
+                scopedId, cat, objectName, ts, args, baseTypename);
             snapshot.snapshottedOnThread = thread;
           } catch (e) {
             this.model_.importWarning({
@@ -2430,9 +2534,18 @@ tr.exportTo('tr.e.importer', function() {
             return;
           }
           instance = snapshot.objectInstance;
-        } else if (event.ph === 'D') {
+        } else if (effectivePh === 'D') {
           try {
-            process.objects.idWasDeleted(scopedId, event.cat, event.name, ts);
+            let cat = event.cat;
+            if (isInstantObjectEvent) {
+              const instanceMap = process.objects.getOrCreateInstanceMap_(
+                  scopedId);
+              if (instanceMap.lastInstance &&
+                  instanceMap.lastInstance.deletionTs === Number.MAX_VALUE) {
+                cat = instanceMap.lastInstance.category;
+              }
+            }
+            process.objects.idWasDeleted(scopedId, cat, objectName, ts);
             const instanceMap = process.objects.getOrCreateInstanceMap_(
                 scopedId);
             instance = instanceMap.lastInstance;

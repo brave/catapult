@@ -37,26 +37,9 @@ class GerritPatch(
     return '%s/%s/%s' % (self.server, str(
         self.change).strip(), str(self.revision).strip())
 
-  def GetGerritChange(self):
+  def BuildParameters(self):
     patch_info = gerrit_service.GetChange(
         self.server, self.change, fields=('ALL_REVISIONS',))
-    # workaround for b/460800062
-    # if the patch CL is merged, we should use the patchset before
-    # auto rebase.
-    if patch_info['status'] == 'MERGED':
-      revision_info = patch_info['revisions'][self.revision]
-      patch_ref_pieces = revision_info['fetch']['http']['ref'].split('/')
-      patch_set = revision_info['_number']
-      if len(patch_ref_pieces) > 1 and int(
-          patch_ref_pieces[-1]) == patch_set and patch_set > 1:
-        new_patch_set = patch_set - 1
-        patch_ref_pieces[-1] = str(new_patch_set)
-        revision_info['_number'] = new_patch_set
-        revision_info['fetch']['http']['ref'] = '/'.join(patch_ref_pieces)
-    return patch_info
-
-  def BuildParameters(self):
-    patch_info = self.GetGerritChange()
     revision_info = patch_info['revisions'][self.revision]
     return {
         'patch_gerrit_url': self.server,
@@ -74,7 +57,8 @@ class GerritPatch(
     return h.split('/')[0]
 
   def BuildsetTags(self):
-    patch_info = self.GetGerritChange()
+    patch_info = gerrit_service.GetChange(
+        self.server, self.change, fields=('ALL_REVISIONS',))
     revision_info = patch_info['revisions'][self.revision]
     return 'buildset:patch/gerrit/%s/%s/%s' % (
         self.hostname, patch_info['_number'], revision_info['_number'])
@@ -164,6 +148,29 @@ class GerritPatch(
       KeyError: The patch doesn't have the given revision.
       ValueError: The URL has an unrecognized format.
     """
+    server, change, revision = cls.GetServerChangeRevisionFromUrl(url)
+
+    return cls.FromDict({
+        'server': server,
+        'change': int(change),
+        'revision': int(revision) if revision else None,
+    })
+
+  @classmethod
+  def GetServerChangeRevisionFromUrl(cls, url):
+    """Gets the change and revision from the given patch URL.
+
+    Args:
+      url: A patch URL string, for example:
+        https://chromium-review.googlesource.com/c/chromium/tools/build/+/679595
+    Returns:
+      A tuple of (server, change, revision), where server is the Gerrit server
+      URL, change is the change ID, and revision is the revision ID or patch
+      number. Revision may be None if not specified in the URL.
+      https://gerrit-review.googlesource.com/Documentation/rest-api-changes.html#ids
+
+    Raises:
+    """
     url_parts = urlparse.urlparse(url)
     server = urlparse.urlunsplit(
         (url_parts.scheme, url_parts.netloc, '', '', ''))
@@ -183,11 +190,8 @@ class GerritPatch(
     else:
       raise errors.BuildGerritURLInvalid(url)
 
-    return cls.FromDict({
-        'server': server,
-        'change': int(change),
-        'revision': int(revision) if revision else None,
-    })
+    server = server.replace('.git.corp.google.com', '.googlesource.com')
+    return server, change, revision
 
   @classmethod
   def FromDict(cls, data):
@@ -219,7 +223,12 @@ class GerritPatch(
 
     # Revision can be a revision ID or numeric patch number.
     if not revision:
-      revision = patch_info['current_revision']
+      revision = patch_info['current_revision_number']
+    if (patch_info['status'] == 'MERGED'
+        and revision == patch_info['current_revision_number']):
+      # workaround for b/460800062
+      # if the patch CL is merged, use the patchset before auto rebase.
+      revision -= 1
     for revision_id, revision_info in patch_info['revisions'].items():
       if revision in [revision_id, revision_info.get('_number')]:
         revision = revision_id
