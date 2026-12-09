@@ -13,12 +13,12 @@ google-cloud-storage==2.9.0
 google-cloud-monitoring==2.14.1
 
 
-gunicorn==22.0.0
+gunicorn==27.0.1
 pip>=26.2
 pyasn1>=0.6.5
 setuptools>=83.0.0
 python-dateutil>=2.8.2
 
-urllib3>=2.6.3
+urllib3>=2.8.0
 
 Werkzeug>=3.1.9

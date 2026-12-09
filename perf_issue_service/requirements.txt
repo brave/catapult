@@ -11,12 +11,12 @@ google-cloud-logging>=3.13.0
 
 google-cloud-datastore>=2.23.0
 
-gunicorn==22.0.0
+gunicorn==27.0.1
 
 pip>=26.2
-protobuf>=6.33.5
+protobuf>=7.36.2
 pyasn1>=0.6.5
-urllib3>=2.6.3
+urllib3>=2.8.0
 
 Werkzeug>=3.1.9
 setuptools>=83.0.0
