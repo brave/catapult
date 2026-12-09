@@ -487,29 +487,54 @@ class BrowserFinderOptions(argparse.Namespace):
   def ParseAndroidEmulatorOptions(self):
     """Parses Android emulator args, and if necessary, starts an emulator.
 
-    No-ops if --avd-config is not specified or if an emulator is already
-    started.
+    No-ops if neither --avd-config is specified nor Fuchsia Cuttlefish is
+    supported, or if an emulator is already started.
 
     Performing this setup during argument parsing isn't ideal, but we need to
     set up the emulator sometime between arg parsing and browser finding.
     """
-    if not self.avd_config:
-      return
     if BrowserFinderOptions.emulator_environment:
       return
-    build_android_dir = os.path.join(
-        util.GetChromiumSrcDir(), 'build', 'android')
-    if not os.path.exists(build_android_dir):
-      raise RuntimeError(
-          '--avd-config specified, but Chromium //build/android directory not '
-          'available')
+    if not sys.platform.startswith('linux'):
+      return
+    build_dir = os.path.join(util.GetChromiumSrcDir(), 'build')
+    build_android_dir = os.path.join(build_dir, 'android')
+    # devil_chromium.py imports //build/gn_helpers.py, which is not packaged in
+    # partial Telemetry archives (such as ChromeOS telemetry_dep built from
+    # tools/perf/bootstrap_deps) even when //build/android is present.
+    if (not os.path.exists(os.path.join(build_android_dir, 'devil_chromium.py'))
+        or not os.path.exists(os.path.join(build_dir, 'gn_helpers.py'))):
+      if self.avd_config:
+        raise RuntimeError(
+            '--avd-config specified, but Chromium //build/android or '
+            '//build/gn_helpers.py not available')
+      return
+    # Avoid importing //build/android/pylib on non-Android environments (such as
+    # ChromeOS DUTs) when --avd-config is not specified and the Fuchsia
+    # Cuttlefish runner script is absent.
+    if (not self.avd_config
+        and not os.path.exists(
+            os.path.join(build_dir, 'fuchsia', 'starview',
+                         'run_cuttlefish.py'))):
+      return
+
+    if build_android_dir not in sys.path:
+      sys.path.append(build_android_dir)
+    if not self.avd_config:
+      # pylint: disable=import-error,import-outside-toplevel
+      from pylib.local.emulator import fuchsia_cuttlefish_emulator_environment
+      # pylint: enable=import-error,import-outside-toplevel
+      if not fuchsia_cuttlefish_emulator_environment.IsSupported():
+        return
+
     # Everything after this point only works if //build/android is actually
     # available, which we can't rely on, so use this to exit early in unittests.
     self._NoOpFunctionForTesting()
-    sys.path.append(build_android_dir)
+
     # pylint: disable=import-error,import-outside-toplevel
     from pylib import constants as pylib_constants
-    from pylib.local.emulator import local_emulator_environment
+    if self.avd_config:
+      from pylib.local.emulator import local_emulator_environment
     # pylint: enable=import-error,import-outside-toplevel
 
     # We need to call this so that the Chromium output directory is set if it
@@ -542,17 +567,26 @@ class BrowserFinderOptions(argparse.Namespace):
         self.tool = None
         self.adb_path = None
         self.enable_device_cache = True
+        # TODO(crbug.com/454390941): Remove after migrating using persistent
+        # shell by default.
+        self.use_persistent_shell = False
         # We don't want to use a persistent shell for setting up an emulator
         # as the persistent shell doesn't work until the emulator is already
         # running.
-        self.use_persistent_shell = False
+        self.disable_persistent_shell = True
         self.emulator_debug_tags = None
         self.emulator_enable_network = False
 
     avd_args = AvdArgs(self.avd_config)
-    BrowserFinderOptions.emulator_environment =\
-        local_emulator_environment.LocalEmulatorEnvironment(
-            avd_args, None, None)
+    if self.avd_config:
+      BrowserFinderOptions.emulator_environment =\
+          local_emulator_environment.LocalEmulatorEnvironment(
+              avd_args, None, None)
+    else:
+      assert fuchsia_cuttlefish_emulator_environment.IsSupported()
+      BrowserFinderOptions.emulator_environment = (
+          fuchsia_cuttlefish_emulator_environment.
+          FuchsiaCuttlefishEmulatorEnvironment(avd_args, None, None))
     BrowserFinderOptions.emulator_environment.SetUp()
     atexit_with_log.Register(BrowserFinderOptions.emulator_environment.TearDown)
 
@@ -716,6 +750,10 @@ class BrowserOptions():
         dest='extra_wpr_args_as_string',
         help=('Additional arguments to pass to Web Page Replay. '
               'See third_party/web-page-replay/replay.py for usage.'))
+    group.add_argument('--js-flags',
+                       action='append',
+                       dest='js_flags_as_string',
+                       help='Specifies the flags passed to V8.')
     group.add_argument(
         '--show-stdout',
         action='store_true',
@@ -749,14 +787,10 @@ class BrowserOptions():
   def UpdateFromParseResults(self, finder_options):
     """Copies our options from finder_options."""
     browser_options_list = [
-        'extra_browser_args_as_string',
-        'extra_wpr_args_as_string',
-        'profile_dir',
-        'profile_type',
-        'show_stdout',
-        'compatibility_mode',
-        'deny_permission_prompts'
-        ]
+        'extra_browser_args_as_string', 'extra_wpr_args_as_string',
+        'profile_dir', 'profile_type', 'show_stdout', 'compatibility_mode',
+        'deny_permission_prompts', 'js_flags_as_string'
+    ]
     for o in browser_options_list:
       a = getattr(finder_options, o, None)
       if a is not None:
@@ -774,6 +808,13 @@ class BrowserOptions():
       delattr(self, 'extra_browser_args_as_string')
       self.ConsolidateValuesForArg('--enable-features')
       self.ConsolidateValuesForArg('--disable-features')
+
+    if hasattr(self, 'js_flags_as_string') and self.js_flags_as_string:
+      all_js_flags = ','.join(self.js_flags_as_string)
+      self.AppendExtraBrowserArgs('--js-flags=%s' % all_js_flags)
+      self.ConsolidateValuesForArg('--js-flags')
+      delattr(self, 'js_flags_as_string')
+
     if hasattr(self, 'extra_wpr_args_as_string'):
       tmp = shlex.split(self.extra_wpr_args_as_string, posix=(not _IsWin()))
       self.extra_wpr_args.extend(tmp)
@@ -871,7 +912,16 @@ class BrowserOptions():
         consolidated_args.append(arg)
 
     if found_values:
-      consolidated_args.append('%s=%s' % (flag, ','.join(found_values)))
+      # Deduplicate consolidated flag values while preserving first-seen order.
+      unique_values = []
+      seen_values = set()
+      for value in found_values:
+        for item in value.split(','):
+          if not item or item in seen_values:
+            continue
+          unique_values.append(item)
+          seen_values.add(item)
+      consolidated_args.append('%s=%s' % (flag, ','.join(unique_values)))
     self._extra_browser_args = set(consolidated_args)
 
 

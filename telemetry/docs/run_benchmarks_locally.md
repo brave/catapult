@@ -8,7 +8,7 @@
 ## Set Up
 
 If you just want Telemetry, cloning
-[catapult](https://github.com/catapult-project/catapult) repository should be
+[catapult](https://chromium.googlesource.com/catapult) repository should be
 enough. If you also want the Chrome benchmarks built with Telemetry, get the
 [latest Chromium checkout](https://www.chromium.org/developers/how-tos/get-the-code).
 If you're running on Mac OS X, you're all set! For Windows, Linux, Android, or
@@ -108,6 +108,8 @@ have an abridged version yet. Instructions for abridging a benchmark are
 [here](https://docs.google.com/document/d/1GOl4QiOQ0hjwBa0xzvIkgp5wmepqdNpQ6iBybvKENIE/edit#heading=h.x7s3eoyaqdu)). Example:
 
 `src/tools/perf/run_benchmark rendering.desktop --run-abridged-story-set`
+
+If you want to perform CPU profiling during the benchmark, see [CPU Profiling](cpu_profiling.md).
 
 If you want to re-generate HTML results and add label, you can do this locally
 by using the parameters `--reset-results --results-label="foo"`

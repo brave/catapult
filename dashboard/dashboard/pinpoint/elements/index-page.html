@@ -56,6 +56,7 @@ found in the LICENSE file.
   </template>
   <script>
     'use strict';
+
     Polymer({
       is: 'index-page',
 
@@ -95,6 +96,8 @@ found in the LICENSE file.
                 this.client.authHeaders = {
                   Authorization: response.token_type + ' ' + response.access_token
                 };
+                // access tokens expire in seconds, convert to ms
+                this.client.expiryTime = Date.now() + (response.expires_in * 1000);
                 this.notifyPath('client.authHeaders');
                 this.client.open_dialog();
               }
@@ -102,6 +105,7 @@ found in the LICENSE file.
           },
         });
         this.client.authHeaders = {};
+        this.client.expiryTime = 0;
       },
 
       onDeselectedPage(e) {

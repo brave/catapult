@@ -4,12 +4,13 @@
 
 from __future__ import absolute_import
 import os
-import time
 
 from telemetry import decorators
 from telemetry.internal.actions import key_event
 from telemetry.internal.actions import utils
 from telemetry.testing import tab_test_case
+
+import py_utils
 
 
 class KeyPressActionTest(tab_test_case.TabTestCase):
@@ -72,19 +73,16 @@ class KeyPressActionTest(tab_test_case.TabTestCase):
 
     self._PressKey('End')
 
-    # Scroll happens *after* key press returns, so we need to wait a little.
-    time.sleep(1)
-
-    # We can only expect the bottom scroll position to be approximatly equal.
-    self.assertAlmostEqual(
-        2 * self._window_height, self._scroll_position, delta=20)
+    # Scroll happens *after* key press returns and may be animated, which can
+    # take more than a second on slow (e.g. debug) builds. Wait until it ends.
+    # We can only expect the bottom scroll position to be approximately equal.
+    bottom = 2 * self._window_height
+    py_utils.WaitFor(lambda: abs(self._scroll_position - bottom) <= 20,
+                     timeout=10)
 
     self._PressKey('Home')
 
-    # Scroll happens *after* key press returns, so we need to wait a little.
-    time.sleep(1)
-
-    self.assertEqual(self._scroll_position, 0)
+    py_utils.WaitFor(lambda: self._scroll_position == 0, timeout=10)
 
   def testTextEntry(self):
     # Add an input box to the page.

@@ -11,6 +11,92 @@ _DATA_SEPARATOR = '--><!--'
 _DATA_END_OLD = '--!></div>'
 _DATA_END = '--></div>'
 
+DATA_START_BYTES = _DATA_START.encode('utf-8')
+_DATA_SEPARATOR_BYTES = _DATA_SEPARATOR.encode('utf-8')
+_DATA_END_OLD_BYTES = _DATA_END_OLD.encode('utf-8')
+_DATA_END_BYTES = _DATA_END.encode('utf-8')
+_ASCII_WHITESPACE = ' \t\r\n\f\v'
+_ASCII_WHITESPACE_BYTES = b' \t\r\n\f\v'
+
+
+def _EscapeJsonForHtmlComment(hist_json):
+  """Escapes HTML-significant characters using standard JSON unicode escapes."""
+  return (hist_json.replace('&', '\\u0026')
+          .replace('<', '\\u003c')
+          .replace('>', '\\u003e'))
+
+
+def EscapeHistogramDataInHtml(results_html):
+  """Ensures histogram JSON inside an HTML viewer cannot close its comment.
+
+  Args:
+    results_html: str or bytes of a rendered Histograms viewer.
+
+  Returns:
+    The same type as results_html with '&', '<' and '>' inside the histogram
+    data block replaced by JSON unicode escapes. If nothing needs escaping,
+    results_html itself is returned. A missing end tag is appended.
+  """
+  if not results_html:
+    return results_html
+
+  is_bytes = isinstance(results_html, bytes)
+  if is_bytes:
+    data_start = DATA_START_BYTES
+    sep = b'\n' + _DATA_SEPARATOR_BYTES
+    end_tag = b'\n' + _DATA_END_BYTES
+    end_tag_old = b'\n' + _DATA_END_OLD_BYTES
+    amp, lt, gt = b'&', b'<', b'>'
+    amp_esc, lt_esc, gt_esc = b'\\u0026', b'\\u003c', b'\\u003e'
+    newline = b'\n'
+    whitespace = _ASCII_WHITESPACE_BYTES
+  else:
+    data_start = _DATA_START
+    sep = '\n' + _DATA_SEPARATOR
+    end_tag = '\n' + _DATA_END
+    end_tag_old = '\n' + _DATA_END_OLD
+    amp, lt, gt = '&', '<', '>'
+    amp_esc, lt_esc, gt_esc = '\\u0026', '\\u003c', '\\u003e'
+    newline = '\n'
+    whitespace = _ASCII_WHITESPACE
+
+  start = results_html.find(data_start)
+  if start < 0:
+    return results_html
+  body_start = start + len(data_start)
+
+  trimmed_end = len(results_html)
+  while (trimmed_end > body_start and
+         results_html[trimmed_end - 1:trimmed_end] in whitespace):
+    trimmed_end -= 1
+
+  end = -1
+  if (trimmed_end - body_start >= len(end_tag) and
+      results_html.endswith(end_tag, body_start, trimmed_end)):
+    end = trimmed_end - len(end_tag)
+  elif (trimmed_end - body_start >= len(end_tag_old) and
+        results_html.endswith(end_tag_old, body_start, trimmed_end)):
+    end = trimmed_end - len(end_tag_old)
+
+  missing_end_tag = end < 0
+  if missing_end_tag:
+    end = len(results_html)
+
+  sep_count = results_html.count(sep, body_start, end)
+  if (not missing_end_tag and
+      results_html.count(amp, body_start, end) == 0 and
+      results_html.count(lt, body_start, end) == sep_count and
+      results_html.count(gt, body_start, end) == sep_count):
+    return results_html
+
+  chunks = results_html[body_start:end].split(sep)
+  escaped_chunks = [
+      chunk.replace(amp, amp_esc).replace(lt, lt_esc).replace(gt, gt_esc)
+      for chunk in chunks
+  ]
+  suffix = (end_tag + newline) if missing_end_tag else results_html[end:]
+  return results_html[:body_start] + sep.join(escaped_chunks) + suffix
+
 
 def ExtractJSON(results_html):
   results = []
@@ -79,9 +165,10 @@ def RenderHistogramsViewer(histogram_dicts, output_stream, reset_results=False,
   chunk_size = 0
   for histogram in histogram_dicts:
     output_stream.write('\n')
-    # No escaping is necessary since the data is stored inside an html comment.
-    # This assumes that {hist_json} doesn't contain an html comment itself.
-    hist_json = json.dumps(histogram, separators=(',', ':'))
+    # Escape HTML-significant characters so serialized strings cannot terminate
+    # the enclosing HTML comment while remaining valid JSON.
+    hist_json = _EscapeJsonForHtmlComment(
+        json.dumps(histogram, separators=(',', ':')))
     output_stream.write(hist_json)
     chunk_size += len(hist_json) + 1
     # Start a new comment after {max_chunk_size_hint_bytes} to avoid hitting

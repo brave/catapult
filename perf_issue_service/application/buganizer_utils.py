@@ -13,6 +13,7 @@ be reconciled to the Monorail format on perf_issue_service.
 """
 
 import logging
+import googleapiclient.errors
 
 from application.clients import monorail_client
 
@@ -78,10 +79,14 @@ COMPONENT_MAP_CR2B = {
         1457150,
     'Platform>Apps>ARC':
         1457293,
+    'Platform>DevTools>Alerts':
+        1866754,
     'Platform>DevTools>WebAssembly':
         1456350,
     'Public Trackers > Chromium Public Trackers > Chromium > Infra > PGO':
         1456420,
+    'Public Trackers > Chromium Public Trackers > Chromium > Infra > PGO > WebView 1P':
+        2063200,
     'Speed>BinarySize>Android':
         1457059,
     'Speed>BinarySize>Desktop':
@@ -96,6 +101,8 @@ COMPONENT_MAP_CR2B = {
         1457213,
     'UI>Browser>AdFilter':
         1456114,
+    'UI>Browser>Mobile':
+        1457074,
     'UI>Browser>NewTabPage':
         1457163,
     'UI>Browser>Omnibox':
@@ -134,6 +141,7 @@ COMPONENT_MAP_CR2B = {
 # Mappings from a buganizer component id to a monorail project
 COMPONENT_MAP_B2CR = {
   # Chromium
+  '1866754': 'chromium',
   '1456587': 'chromium',
   '1456743': 'chromium',
   '1456329': 'chromium',
@@ -165,12 +173,14 @@ COMPONENT_MAP_B2CR = {
   '1456742': 'chromium',
   '1457213': 'chromium',
   '1456114': 'chromium',
+  '1457074': 'chromium',
   '1457163': 'chromium',
   '1457180': 'chromium',
   '1457234': 'chromium',
   '1456150': 'chromium',
   '1456190': 'chromium',
   '1456420': 'chromium',
+  '2063200': 'chromium',
   '1457390': 'chromium',
 
   # Fuchsia
@@ -185,7 +195,7 @@ COMPONENT_MAP_B2CR = {
   '1565682': 'webrtc',
 
   # Test only. Remove after migration.
-  '1325852' : 'MigratedProject'
+  '1325852' : 'chromium'
 }
 
 # Mapping from monorail project to all the related components in buganizer
@@ -197,7 +207,7 @@ PROJECT_MAP_CR2B = {
     '1456519', '1456587', '1456597', '1456675', '1456683', '1456718', '1456721',
     '1456742', '1456743', '1456771', '1456822', '1456824', '1457031', '1457059',
     '1457150', '1457163', '1457180', '1457213', '1457234', '1457293', '1457332',
-    '1456190', '1457390', '1456420'
+    '1456190', '1457390', '1456420', '1457074', '1866754', '2063200', '1325852'
     ],
 
   # Fuchsia
@@ -205,9 +215,6 @@ PROJECT_MAP_CR2B = {
 
   # webrtc
   'webrtc': ['1565681', '1565993', '1565890', '1565319', '1565864', '1565682'],
-
-  # Test only. Remove after migration.
-  'MigratedProject': ['1325852']
 }
 
 # Mappings from a monorail label to a buganizer hotlist, if any.
@@ -454,17 +461,21 @@ def FindBuganizerIdByMonorailId(monorail_project, monorail_id):
     # been migrated.
     # In this case, we should find the buganizer id first.
 
-    client = monorail_client.MonorailClient()
-    issue = client.GetIssue(
-      issue_id=monorail_id,
-      project=monorail_project)
-    buganizer_id = issue.get('migrated_id', None)
-    logging.debug('Migrated ID %s found for %s/%s.',
-                  buganizer_id, monorail_project, monorail_id)
-    if not buganizer_id:
-      err_msg = 'Cannot find the migrated id for crbug %s in %s' % (
-        monorail_id, monorail_project)
-      logging.error(err_msg)
+    try:
+      client = monorail_client.MonorailClient()
+      issue = client.GetIssue(
+        issue_id=monorail_id,
+        project=monorail_project)
+      buganizer_id = issue.get('migrated_id')
+      if buganizer_id:
+        logging.debug('Migrated ID %s found for %s/%s.',
+                      buganizer_id, monorail_project, monorail_id)
+      else:
+        logging.error('Cannot find the migrated id for crbug %s in %s',
+                      monorail_id, monorail_project)
+    except googleapiclient.errors.Error as e:
+      logging.warning('Failed to retrieve migrated_id from Monorail API (it may be deprecated): %s', e)
+      buganizer_id = None
     return buganizer_id
   return monorail_id
 

@@ -400,36 +400,50 @@ found in the LICENSE file.
 
     // TODO(eduardoyap): Fetch this list from the backend rather than hardcoding it.
     const _CROSSBENCH_LIST = [
-      'jetstream2.crossbench',
+      'blink-ai.crossbench',
+      'browser_startup.crossbench',
+      'devtools_frontend.crossbench',
+      'embedder.crossbench',
+      'gma.embedder.crossbench',
+      'js_bridge.embedder.crossbench',
+      'shell.embedder.crossbench',
+      'notification.embedder.crossbench',
+      'p90.embedder.crossbench',
+      'jetstream-main.crossbench',
       'jetstream2.0.crossbench',
       'jetstream2.1.crossbench',
       'jetstream2.2.crossbench',
-      'jetstream-main.crossbench',
+      'jetstream2.crossbench',
+      'jetstream3.0.crossbench',
+      'jetstream3.crossbench',
+      'loading.crossbench',
+      'loadline_phone.crossbench',
+      'loadline2_phone.crossbench',
+      'loadline2_tablet.crossbench',
+      'loadline_tablet.crossbench',
       'motionmark1.0.crossbench',
       'motionmark1.1.crossbench',
       'motionmark1.2.crossbench',
-      'motionmark1.3.crossbench',
       'motionmark1.3.1.crossbench',
-      'speedometer2.crossbench',
+      'motionmark1.3.crossbench',
+      'scrolling.crossbench',
+      'speedometer-main.crossbench',
       'speedometer2.0.crossbench',
       'speedometer2.1.crossbench',
-      'speedometer3.crossbench',
-      'speedometer3.a11y.crossbench',
+      'speedometer2.crossbench',
       'speedometer3.0.crossbench',
       'speedometer3.1.crossbench',
-      'speedometer-main.crossbench',
-      'loadline_phone.crossbench',
-      'loadline_phone2.crossbench',
-      'loadline_tablet.crossbench',
-      'embedder.crossbench',
-      'loading.crossbench',
+      'speedometer3.a11y.crossbench',
+      'speedometer3.crossbench',
+      'web_power.crossbench',
+      'webai.crossbench',
     ];
 
     const _NON_TELEMETRY_TARGETS = ['vr_common_perftests', 'webrtc_perf_tests'];
 
     const _STATISTICS = ['avg', 'count', 'max', 'min', 'std', 'sum'];
 
-    const _DEFAULT_ATTEMPT_COUNT = 10
+    const _DEFAULT_ATTEMPT_COUNT = 10;
 
     Polymer({
       is: 'new-job-fab',
@@ -539,11 +553,16 @@ found in the LICENSE file.
 
       _computeCombinedBenchmarks: function(testSuites) {
         if (!testSuites) testSuites = [];
-        return testSuites.concat(_CROSSBENCH_LIST)
+        const combined = new Set(testSuites);
+        for (const benchmark of _CROSSBENCH_LIST) {
+          combined.add(benchmark);
+        }
+        return Array.from(combined).sort();
       },
 
       isCrossbenchBenchmark: function(benchmark) {
-        return _CROSSBENCH_LIST.includes(benchmark);
+        if (!benchmark) return false;
+        return benchmark.endsWith('.crossbench') || _CROSSBENCH_LIST.includes(benchmark);
       },
 
       _isStoryRequired: function(story, storyTags, benchmark) {
@@ -569,8 +588,17 @@ found in the LICENSE file.
       openDialog() {
         this.client.open_dialog = () => {
           this.$.try_dialog.open();
+        };
+
+        const headers = this.client.authHeaders;
+        const expiryTime = this.client.expiryTime;
+        // Check if a valid token exists and has at least 10 minutes left.
+        if (headers && headers.Authorization &&
+            expiryTime && (Date.now() + 10 * 60 * 1000 < expiryTime)) {
+          this.$.try_dialog.open();
+        } else {
+          this.client.requestAccessToken({hint: this.user});
         }
-        this.client.requestAccessToken({hint: this.user});
       },
 
       validTestSuite() {
@@ -859,9 +887,13 @@ found in the LICENSE file.
           return [];
         }
 
+        const seen = new Set();
         const vals = [];
         for (const cur of arr) {
-          vals.push({name: cur});
+          if (!seen.has(cur)) {
+            seen.add(cur);
+            vals.push({name: cur});
+          }
         }
         return vals;
       },
@@ -974,26 +1006,9 @@ found in the LICENSE file.
         if (benchmark.startsWith('xr')) {
           return 'vr_perf_tests';
         }
-        if (configuration === 'android-go-perf') {
-          return 'performance_test_suite_android_trichrome_chrome_google_bundle';
-        } else if (configuration === 'android-go-perf-pgo') {
-          return 'performance_test_suite_android_trichrome_chrome_google_bundle';
-        } else if (configuration === 'android-go-wembley-perf') {
-          return 'performance_test_suite_android_trichrome_chrome_google_bundle';
-        } else if (configuration === 'android-pixel4-perf') {
-          return 'performance_test_suite_android_trichrome_chrome_google_64_32_bundle';
-        } else if (configuration === 'android-pixel4-perf-pgo') {
-          return 'performance_test_suite_android_trichrome_chrome_google_64_32_bundle';
-        } else if (configuration.startsWith('android-pixel6')) {
-          return 'performance_test_suite_android_trichrome_chrome_google_64_32_bundle';
-        } else if (configuration.startsWith('android-pixel9')) {
-          return 'performance_test_suite_android_trichrome_chrome_google_64_32_bundle';
-        } else if (configuration === 'android-pixel-fold-perf') {
-          return 'performance_test_suite_android_trichrome_chrome_google_64_32_bundle'
-        } else if (configuration === 'android-pixel-tangor-perf') {
-          return 'performance_test_suite_android_trichrome_chrome_google_64_32_bundle'
-        } else if (configuration === 'android-pixel-tangor-perf-cbb') {
-          return 'performance_test_suite_android_trichrome_chrome_google_64_32_bundle'
+        if (configuration.startsWith('android-go') ||
+            configuration.startsWith('android-pixel')) {
+          return 'performance_test_suite_android_chrome_google_bundle';
         } else if (configuration.toLowerCase().includes('android')) {
           throw Error(
               'Given Android configuration ' + configuration + ' does not ' +

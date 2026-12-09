@@ -32,7 +32,10 @@ _ERROR_TAGS_DICT = 'Tags must be a dict of key/value string pairs.'
 _ERROR_PRIORITY = 'Priority must be an integer.'
 
 _EXTRA_BROWSER_ARGS_PREFIX = '--extra-browser-args'
-_ENABLE_FEATURES_PREFIX = '--enable-features'
+# Chrome feature flags that are commonly passed without the
+# --extra-browser-args= prefix. run_benchmark does not accept them directly, so
+# they are wrapped in --extra-browser-args= before being passed along.
+_BROWSER_FEATURE_FLAG_PREFIXES = ('--enable-features', '--disable-features')
 
 REGULAR_TELEMETRY_TESTS = {
     'performance_webview_test_suite',
@@ -46,12 +49,11 @@ SUFFIXES = {
     '_android_chrome',
     '_android_webview',
     '_android_clank_chrome',
-    '_android_clank_trichrome_webview',
-    '_android_clank_trichrome_webview_bundle',
+    '_android_clank_system_webview',
+    '_android_clank_system_webview_bundle',
     '_android_clank_webview',
     '_android_clank_webview_bundle',
-    '_android_trichrome_chrome_google_bundle',
-    '_android_trichrome_chrome_google_64_32_bundle',
+    '_android_chrome_google_bundle',
 }
 # Map from target to fallback target.
 REGULAR_TELEMETRY_TESTS_WITH_FALLBACKS = {}
@@ -191,14 +193,18 @@ def _CreateJob(req):
   return job
 
 
-def _ParseExtraArgs(args):
+def _ParseExtraArgs(args, is_crossbench=False):
   extra_args = []
   if args:
     try:
       extra_args = json.loads(args)
     except ValueError:
       extra_args = shlex.split(args)
-  _RearrangeExtraArgs(extra_args)
+  if isinstance(extra_args, str):
+    extra_args = [extra_args]
+    logging.debug('Extra args parsed as JSON has a string type: %s', extra_args)
+  if not is_crossbench:
+    _RearrangeExtraArgs(extra_args)
   # b/457520120#comment3. Disabling the feature for Pinpoint.
   disable_session_restore_infobar = '--disable-features=SessionRestoreInfobar'
   extra_args.append(
@@ -209,7 +215,7 @@ def _ParseExtraArgs(args):
 def _RearrangeExtraArgs(extra_args):
   n = len(extra_args)
   for i in range(n):
-    if extra_args[i].startswith(_ENABLE_FEATURES_PREFIX):
+    if extra_args[i].startswith(_BROWSER_FEATURE_FLAG_PREFIXES):
       if i == 0 or extra_args[i-1] != _EXTRA_BROWSER_ARGS_PREFIX:
         extra_args[i] = _EXTRA_BROWSER_ARGS_PREFIX + '=' + extra_args[i]
 
@@ -219,9 +225,10 @@ def _ArgumentsWithConfiguration(original_arguments):
   # arguments. Pull any arguments from the specified "configuration", if any.
   new_arguments = original_arguments.copy()
   provided_args = new_arguments.get('extra_test_args', '')
+  is_crossbench = _IsCrossbench(new_arguments.get('benchmark'))
   extra_test_args = []
   if provided_args:
-    extra_test_args = _ParseExtraArgs(provided_args)
+    extra_test_args = _ParseExtraArgs(provided_args, is_crossbench)
   new_arguments['extra_test_args'] = json.dumps(extra_test_args)
   configuration = original_arguments.get('configuration')
   if configuration:
@@ -239,7 +246,7 @@ def _ArgumentsWithConfiguration(original_arguments):
         # we can respect the value set in bot_configurations in addition to
         # those provided from the UI.
         if k == 'extra_test_args':
-          configured_args = _ParseExtraArgs(v)
+          configured_args = _ParseExtraArgs(v, is_crossbench)
           new_arguments['extra_test_args'] = json.dumps(
               extra_test_args + configured_args,)
         else:
@@ -314,7 +321,9 @@ def _ValidateChangesForTry(arguments):
   if not exp_patch:
     exp_patch = patch
 
-  base_extra_args = _ParseExtraArgs(arguments.get('base_extra_args', ''))
+  is_crossbench = _IsCrossbench(arguments.get('benchmark'))
+  base_extra_args = _ParseExtraArgs(
+      arguments.get('base_extra_args', ''), is_crossbench)
   logging.debug('Base extra args: %s', base_extra_args)
   change_1 = change.Change(
       commits=(commit_1,),
@@ -322,7 +331,8 @@ def _ValidateChangesForTry(arguments):
       label='base',
       args=base_extra_args or None,
       variant=0)
-  exp_extra_args = _ParseExtraArgs(arguments.get('experiment_extra_args', ''))
+  exp_extra_args = _ParseExtraArgs(
+      arguments.get('experiment_extra_args', ''), is_crossbench)
   logging.debug('Experiment extra args: %s', exp_extra_args)
   change_2 = change.Change(
       commits=(commit_2,),
@@ -548,3 +558,7 @@ def _ValidateRequiredParams(params):
   empty_keys = [key for key in _REQUIRED_NON_EMPTY_PARAMS if not params[key]]
   if empty_keys:
     raise ValueError('Parameters must not be empty: %s' % (empty_keys))
+
+
+def _IsCrossbench(benchmark_name):
+  return benchmark_name and benchmark_name.lower().endswith('.crossbench')

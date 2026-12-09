@@ -1,4 +1,4 @@
-#! /usr/bin/env python
+#!/usr/bin/env python3
 # Copyright 2017 The Chromium Authors. All rights reserved.
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
@@ -6,10 +6,16 @@
 import collections
 import os
 import unittest
+import sys
 
 from unittest import mock
 
-from devil.android import apk_helper
+try:
+  from devil.android import apk_helper
+except ModuleNotFoundError:
+  sys.path.insert(1, os.path.join(os.path.dirname(__file__), '..', '..'))
+  from devil.android import apk_helper
+
 from devil.android.ndk import abis
 from devil.utils import mock_calls
 
@@ -133,6 +139,8 @@ _NO_NAMESPACE_MANIFEST_DUMP = """E: manifest (line=1)
     A: http://schemas.android.com/apk/res/android:targetPackage(0x01010021)="org.chromium.random_package" (Raw:"org.chromium.random_pacakge")
 """
 
+# Kept for backwards compatibility (e.g. tools/bisect-builds.py installing
+# pre-M152 Trichrome builds).
 _STATIC_LIBRARY_DUMP = """N: android=http://schemas.android.com/apk/res/android
   E: manifest (line=1)
     A: android:versionCode(0x0101021b)=(type 0x10)0x210cffc7
@@ -216,10 +224,10 @@ class ApkHelperTest(mock_calls.TestCase):
     apk = apk_helper.ToSplitHelper('abc.apk', ['a.apk', 'b.apk'])
     self.assertTrue(isinstance(apk, apk_helper.SplitApkHelper))
 
-  def testToHelperSplitException(self):
-    with self.assertRaises(apk_helper.ApkHelperError):
-      apk_helper.ToSplitHelper(
-          apk_helper.ToHelper('abc.apk'), ['a.apk', 'b.apk'])
+  def testToHelperSplitApkFromHelper(self):
+    apk = apk_helper.ToSplitHelper(apk_helper.ToHelper('abc.apk'),
+                                   ['a.apk', 'b.apk'])
+    self.assertTrue(isinstance(apk, apk_helper.SplitApkHelper))
 
   def testGetInstrumentationName(self):
     with _MockAaptDump(_MANIFEST_DUMP):
@@ -458,13 +466,9 @@ class ApkHelperTest(mock_calls.TestCase):
     apk = apk_helper.ToSplitHelper('base.apk',
                                    ['split1.apk', 'split2.apk', 'split3.apk'])
     device = _MockDeviceUtils()
-    with self.assertCalls(
-        (mock.call.devil.android.sdk.split_select.SelectSplits(
-            device,
-            'base.apk', ['split1.apk', 'split2.apk', 'split3.apk'],
-            allow_cached_props=False), ['split2.apk'])),\
-      apk.GetApkPaths(device) as apk_paths:
-      self.assertEqual(apk_paths, ['base.apk', 'split2.apk'])
+    with apk.GetApkPaths(device) as apk_paths:
+      self.assertEqual(apk_paths,
+                       ['base.apk', 'split1.apk', 'split2.apk', 'split3.apk'])
 
   def testGetSplitsBundleScript(self):
     apk = apk_helper.ToHelper('abc_bundle')

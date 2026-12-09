@@ -212,10 +212,11 @@ class LuciPollingTest(unittest.TestCase):
     response = client.get(
         '/configs/update', headers={'X-Forwarded-Proto': 'https'})
     self.assertEqual(response.status_code, 200)
+    test_path = 'Master/Bot/Test/Metric/Something_PostFilter'
     response = client.post(
         '/subscriptions/match',
         json={
-            'path': 'Master/Bot/Test/Metric/Something_PostFilter',
+            'path': test_path,
             'stats': ['PCT_99'],
             'metadata': {
                 'units': 'SomeUnit',
@@ -226,7 +227,8 @@ class LuciPollingTest(unittest.TestCase):
             }
         },
         headers={'X-Forwarded-Proto': 'https'})
-    self.assertEqual(response.status_code, 404)
+    self.assertEqual(response.status_code, 200)
+    self.assertDictEqual(response.get_json(), {})
 
   def testPollAndMatchWithAnomalyConfig(self):
     client = self.app.test_client()
@@ -279,11 +281,12 @@ class LuciPollingTest(unittest.TestCase):
     client = self.app.test_client()
     response = client.get(
         '/configs/update', headers={'X-Forwarded-Proto': 'https'})
+    test_path = 'NoMatch/Nothing/not-important/not-monitored'
     self.assertEqual(response.status_code, 200)
     response = client.post(
         '/subscriptions/match',
         json={
-            'path': 'NoMatch/Nothing/not-important/not-monitored',
+            'path': test_path,
             'stats': ['PCT_99'],
             'metadata': {
                 'units': 'SomeUnit',
@@ -294,7 +297,8 @@ class LuciPollingTest(unittest.TestCase):
             }
         },
         headers={'X-Forwarded-Proto': 'https'})
-    self.assertEqual(response.status_code, 404)
+    self.assertEqual(response.status_code, 200)
+    self.assertDictEqual(response.get_json(), {})
 
   def testMatchInvalidRequest(self):
     client = self.app.test_client()
@@ -342,68 +346,71 @@ class LuciPollingTest(unittest.TestCase):
         json={'identity_email': 'any@internal.com'},
         headers={'X-Forwarded-Proto': 'https'})
     self.assertEqual(response.status_code, 200)
-    self.assertDictEqual(
-        response.get_json(), {
-            'subscriptions': [{
-                'config_set': 'projects/project',
-                'revision': '0123456789abcdef',
-                'subscription': {
-                    'name': 'Config 1',
-                    'contact_email': 'config-1@example.com',
-                    'bug_labels': ['Some-Label'],
-                    'bug_components': ['Some>Component'],
-                    'auto_triage': {
-                        'enable': False
-                    },
-                    'auto_merge': {
-                        'enable': False
-                    },
-                    'auto_bisection': {
-                        'enable': False
-                    },
-                    'rules': {},
-                }
-            }, {
-                'config_set': 'projects/project',
-                'revision': '0123456789abcdef',
-                'subscription': {
-                    'name': 'Config 2',
-                    'contact_email': 'config-2@example.com',
-                    'bug_labels': ['Some-Label'],
-                    'bug_components': ['Some>Component'],
-                    'auto_triage': {
-                        'enable': False
-                    },
-                    'auto_merge': {
-                        'enable': False
-                    },
-                    'auto_bisection': {
-                        'enable': False
-                    },
-                    'rules': {},
-                }
-            }, {
-                'config_set': 'projects/other_project',
-                'revision': '0123456789abcdff',
-                'subscription': {
-                    'name': 'Expected 1',
-                    'monorail_project_id': 'non-chromium',
-                    'contact_email': 'expected-1@example.com',
-                    'bug_labels': ['Some-Label'],
-                    'bug_components': ['Some>Component'],
-                    'auto_triage': {
-                        'enable': False
-                    },
-                    'auto_merge': {
-                        'enable': False
-                    },
-                    'auto_bisection': {
-                        'enable': False
-                    },
-                    'rules': {},
-                }
-            }]
-        })
+    actual_response = response.get_json()
+    actual_response['subscriptions'].sort(key=lambda x: x['subscription']['name'])
+    expected_response = {
+        'subscriptions': [{
+            'config_set': 'projects/other_project',
+            'revision': '0123456789abcdff',
+            'subscription': {
+                'name': 'Expected 1',
+                'monorail_project_id': 'non-chromium',
+                'contact_email': 'expected-1@example.com',
+                'bug_labels': ['Some-Label'],
+                'bug_components': ['Some>Component'],
+                'auto_triage': {
+                    'enable': False
+                },
+                'auto_merge': {
+                    'enable': False
+                },
+                'auto_bisection': {
+                    'enable': False
+                },
+                'rules': {},
+            }
+        }, {
+            'config_set': 'projects/project',
+            'revision': '0123456789abcdef',
+            'subscription': {
+                'name': 'Config 1',
+                'contact_email': 'config-1@example.com',
+                'bug_labels': ['Some-Label'],
+                'bug_components': ['Some>Component'],
+                'auto_triage': {
+                    'enable': False
+                },
+                'auto_merge': {
+                    'enable': False
+                },
+                'auto_bisection': {
+                    'enable': False
+                },
+                'rules': {},
+            }
+        }, {
+            'config_set': 'projects/project',
+            'revision': '0123456789abcdef',
+            'subscription': {
+                'name': 'Config 2',
+                'contact_email': 'config-2@example.com',
+                'bug_labels': ['Some-Label'],
+                'bug_components': ['Some>Component'],
+                'auto_triage': {
+                    'enable': False
+                },
+                'auto_merge': {
+                    'enable': False
+                },
+                'auto_bisection': {
+                    'enable': False
+                },
+                'rules': {},
+            }
+        }]
+    }
+    expected_response['subscriptions'].sort(key=lambda x: x['subscription']['name'])
+    self.assertDictEqual(actual_response, expected_response)
     response = client.post(
         '/subscriptions/list',
         json={'identity_email': 'any@public.com'},
@@ -428,7 +435,7 @@ class LuciContentChangesTest(unittest.TestCase):
       self.sample_config = sample_config_file.read()
     self.maxDiff = None
 
-  def AssertProjectConfigSet1Holds(self, client, expected_code):
+  def AssertProjectConfigSet1Holds(self, client, expected_code, expect_empty=False):
     response = client.post(
         '/subscriptions/match',
         json={
@@ -444,6 +451,9 @@ class LuciContentChangesTest(unittest.TestCase):
         },
         headers={'X-Forwarded-Proto': 'https'})
     self.assertEqual(response.status_code, expected_code)
+    if expect_empty:
+      self.assertDictEqual(response.get_json(), {})
+      return
     if expected_code != 200:
       return
     response_proto = response.get_json()
@@ -472,7 +482,7 @@ class LuciContentChangesTest(unittest.TestCase):
             }]
         })
 
-  def AssertProjectConfigSet2Holds(self, client, expected_code):
+  def AssertProjectConfigSet2Holds(self, client, expected_code, expect_empty=False):
     response = client.post(
         '/subscriptions/match',
         json={
@@ -488,6 +498,9 @@ class LuciContentChangesTest(unittest.TestCase):
         },
         headers={'X-Forwarded-Proto': 'https'})
     self.assertEqual(response.status_code, expected_code)
+    if expect_empty:
+      self.assertDictEqual(response.get_json(), {})
+      return
     if expected_code != 200:
       return
     response_proto = response.get_json()
@@ -592,7 +605,7 @@ class LuciContentChangesTest(unittest.TestCase):
     # mocking utils.Time to invalid caching
     with mock.patch('utils.Time') as mock_time:
       mock_time.method.return_value = (time.time() + 60)
-      self.AssertProjectConfigSet1Holds(client, 404)
+      self.AssertProjectConfigSet1Holds(client, 200, expect_empty=True)
       self.AssertProjectConfigSet2Holds(client, 200)
 
   def testInvalidContentPulled(self):
@@ -601,7 +614,7 @@ subscriptions: {
   name: "Missing Email"
   bug_labels: ["Some-Label"]
   bug_components: ["Some>Component"]
-  patterns: [{glob: "project/**"}]
+  rules: {match: [{glob: "project/**"}]}
 }"""
     invalid_content = """
 {

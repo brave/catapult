@@ -238,6 +238,72 @@ class BrowserOptionsTest(unittest.TestCase):
     self.assertIn(finder_options.browser_options.extra_browser_args,
                   possible_browser_args)
 
+  def testConsolidateValuesForArgFlagPresentDedup(self):
+    """Tests consolidation when flag values need deduping."""
+    finder_options = browser_options.BrowserFinderOptions()
+    # Include duplicate values both across flags and within a single flag.
+    # Consolidation should keep only one instance of each value.
+    extra_args = [
+        '--foo',
+        'A',
+        '--to-merge=C',
+        '--bar=B',
+        '--to-merge=C,D',
+        '--to-merge=D,C,D',
+    ]
+    finder_options.AppendExtraBrowserArgs(extra_args)
+    finder_options.browser_options.ConsolidateValuesForArg('--to-merge')
+    # Due to set order not being consistent, the order of the consolidated args
+    # is not guaranteed.
+    possible_merged_args = ('--to-merge=C,D', '--to-merge=D,C')
+    possible_browser_args = [
+        set(['--foo', 'A', '--bar=B'] + [pma]) for pma in possible_merged_args]
+    self.assertIn(finder_options.browser_options.extra_browser_args,
+                  possible_browser_args)
+
+  def testJsFlagsMerging(self):
+    possible_merged_args = [
+        '--js-flags=--foo,--bar,--baz', '--js-flags=--bar,--baz,--foo'
+    ]
+    options = browser_options.BrowserFinderOptions()
+    parser = options.CreateParser()
+    parser.parse_args([
+        '--extra-browser-args=--js-flags=--foo',
+        '--js-flags=--bar,--baz',
+    ])
+    extra_args = options.browser_options.extra_browser_args
+    self.assertTrue(any(a in extra_args for a in possible_merged_args))
+
+    options = browser_options.BrowserFinderOptions()
+    parser = options.CreateParser()
+    parser.parse_args([
+        '--js-flags=--bar,--baz',
+        '--extra-browser-args=--js-flags=--foo',
+    ])
+    extra_args = options.browser_options.extra_browser_args
+    self.assertTrue(any(a in extra_args for a in possible_merged_args))
+
+  def testJsFlagsMultiple(self):
+    possible_merged_args = [
+        '--js-flags=--foo,--bar,--baz', '--js-flags=--bar,--baz,--foo'
+    ]
+    options = browser_options.BrowserFinderOptions()
+    parser = options.CreateParser()
+    parser.parse_args([
+        '--js-flags=--foo',
+        '--js-flags=--bar,--baz',
+    ])
+    extra_args = options.browser_options.extra_browser_args
+    self.assertTrue(any(a in extra_args for a in possible_merged_args))
+
+    options = browser_options.BrowserFinderOptions()
+    parser = options.CreateParser()
+    parser.parse_args([
+        '--js-flags=--bar,--baz',
+        '--js-flags=--foo',
+    ])
+    extra_args = options.browser_options.extra_browser_args
+    self.assertTrue(any(a in extra_args for a in possible_merged_args))
 
 class ExtraBrowserArgsTest(unittest.TestCase):
 
@@ -280,12 +346,16 @@ class ParseAndroidEmulatorOptionsTest(unittest.TestCase):
     self.breakpoint_mock = patcher.start()
     self.breakpoint_mock.side_effect =\
         ParseAndroidEmulatorOptionsTest.EarlyExitException
+    platform_patcher = mock.patch('sys.platform', 'linux')
+    self.addCleanup(platform_patcher.stop)
+    platform_patcher.start()
 
   def tearDown(self):
     browser_options.BrowserFinderOptions.emulator_environment =\
         self._old_emulator_environment
 
-  def testNoConfig(self):
+  @mock.patch('os.path.exists', return_value=False)
+  def testNoConfig(self, _):
     options = browser_options.BrowserFinderOptions()
     parser = options.CreateParser()
     parser.parse_args([])
@@ -311,3 +381,74 @@ class ParseAndroidEmulatorOptionsTest(unittest.TestCase):
     parser = options.CreateParser()
     with self.assertRaises(ParseAndroidEmulatorOptionsTest.EarlyExitException):
       parser.parse_args(['--avd-config=foo'])
+
+  @mock.patch('os.path.exists', return_value=True)
+  def testFuchsiaCuttlefishSupported(self, _):
+    cuttlefish_mock = mock.MagicMock()
+    cuttlefish_mock.IsSupported.return_value = True
+    emulator_mock = mock.MagicMock()
+    emulator_mock.fuchsia_cuttlefish_emulator_environment = cuttlefish_mock
+    with mock.patch.dict(
+        'sys.modules', {
+            'pylib.local.emulator':
+                emulator_mock,
+            'pylib.local.emulator.fuchsia_cuttlefish_emulator_environment':
+                cuttlefish_mock,
+        }):
+      options = browser_options.BrowserFinderOptions()
+      parser = options.CreateParser()
+      with self.assertRaises(
+          ParseAndroidEmulatorOptionsTest.EarlyExitException):
+        parser.parse_args([])
+
+  @mock.patch('os.path.exists', return_value=True)
+  def testFuchsiaCuttlefishNotSupported(self, _):
+    cuttlefish_mock = mock.MagicMock()
+    cuttlefish_mock.IsSupported.return_value = False
+    emulator_mock = mock.MagicMock()
+    emulator_mock.fuchsia_cuttlefish_emulator_environment = cuttlefish_mock
+    with mock.patch.dict(
+        'sys.modules', {
+            'pylib.local.emulator':
+                emulator_mock,
+            'pylib.local.emulator.fuchsia_cuttlefish_emulator_environment':
+                cuttlefish_mock,
+        }):
+      options = browser_options.BrowserFinderOptions()
+      parser = options.CreateParser()
+      parser.parse_args([])
+
+  @mock.patch('os.path.exists',
+              side_effect=lambda path: not path.endswith('devil_chromium.py'))
+  def testFuchsiaCuttlefishMissingDevilChromium(self, _):
+    options = browser_options.BrowserFinderOptions()
+    parser = options.CreateParser()
+    parser.parse_args([])
+
+  @mock.patch('os.path.exists',
+              side_effect=lambda path: not path.endswith('gn_helpers.py'))
+  def testFuchsiaCuttlefishMissingGnHelpers(self, _):
+    options = browser_options.BrowserFinderOptions()
+    parser = options.CreateParser()
+    with mock.patch.dict('sys.modules', {'pylib.local.emulator': None}):
+      parser.parse_args([])
+    with self.assertRaises(RuntimeError):
+      parser.parse_args(['--avd-config=foo'])
+
+  @mock.patch('os.path.exists',
+              side_effect=lambda path: not path.endswith('run_cuttlefish.py'))
+  def testFuchsiaCuttlefishMissingRunCuttlefish(self, _):
+    options = browser_options.BrowserFinderOptions()
+    parser = options.CreateParser()
+    with mock.patch.dict('sys.modules', {'pylib.local.emulator': None}):
+      parser.parse_args([])
+    with self.assertRaises(ParseAndroidEmulatorOptionsTest.EarlyExitException):
+      parser.parse_args(['--avd-config=foo'])
+
+  @mock.patch('sys.platform', 'darwin')
+  @mock.patch('os.path.exists', return_value=True)
+  def testNonLinux(self, _):
+    for args in ([], ['--avd-config=foo']):
+      options = browser_options.BrowserFinderOptions()
+      parser = options.CreateParser()
+      parser.parse_args(args)

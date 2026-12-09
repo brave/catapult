@@ -31,14 +31,23 @@ Polymer({
   <instantiate-template-polymer-element-test>
   </instantiate-template-polymer-element-test>
 </template>
+
+<template id="style-url-rewrite-test">
+  <style>
+    .rel { background: url(../images/chrome-left.png); }
+    .frag { clip-path: url(#clip-path); }
+    .data { background: url("data:image/png;base64,AAAA"); }
+    .abs { background: url(/tracing/images/foo.png); }
+  </style>
+</template>
 <script>
 'use strict';
 
 tr.b.unittest.testSuite(function() {
-  const THIS_DOC = document.currentScript.ownerDocument;
+  const THIS_DOC =
+      (document._currentScript || document.currentScript).ownerDocument;
 
-  // See https://crbug.com/1143376.
-  skipTest('instantiateTemplatePolymer', function() {
+  test('instantiateTemplatePolymer', function() {
     const e = tr.ui.b.instantiateTemplate(
         '#instantiate-template-polymer-test',
         THIS_DOC);
@@ -46,8 +55,7 @@ tr.b.unittest.testSuite(function() {
     assert.strictEqual(e.children[0].testProperty, 'Test');
   });
 
-  // See https://crbug.com/1143376.
-  skipTest('instantiateTemplateMultipleTemplates', function() {
+  test('instantiateTemplateMultipleTemplates', function() {
     const outerElement = tr.ui.b.instantiateTemplate(
         '#multiple-template-test',
         THIS_DOC);
@@ -55,7 +63,7 @@ tr.b.unittest.testSuite(function() {
     assert.strictEqual(outerElement.children[1].testProperty, 'Test');
 
     // Make sure we can still instantiate inner templates, if we need them.
-    const innerElement = THIS_DOC.importNode(
+    const innerElement = document.importNode(
         outerElement.children[0].content, true);
     assert.strictEqual(innerElement.children.length, 2);
     assert.strictEqual(innerElement.children[0].testProperty, 'Test');
@@ -64,6 +72,19 @@ tr.b.unittest.testSuite(function() {
         'TestAttribute');
     assert.strictEqual(
         Polymer.dom(innerElement.children[1]).textContent, 'Foo');
+  });
+
+  test('instantiateTemplateRewritesRelativeStyleUrls', function() {
+    const frag = tr.ui.b.instantiateTemplate(
+        '#style-url-rewrite-test', THIS_DOC);
+    const style = Polymer.dom(frag).querySelector('style');
+    const text = style.textContent;
+    const baseUrl = THIS_DOC._URL || THIS_DOC.baseURI || THIS_DOC.URL;
+    const expectedRel = new URL('../images/chrome-left.png', baseUrl).href;
+    assert.include(text, 'url(' + expectedRel + ')');
+    assert.include(text, 'url(#clip-path)');
+    assert.include(text, 'url("data:image/png;base64,AAAA")');
+    assert.include(text, 'url(/tracing/images/foo.png)');
   });
 
   test('extractUrlStringAcceptsBothVersions', function() {
